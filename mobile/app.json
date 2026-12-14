@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "LifeOS AI",
+    "slug": "lifeos-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "lifeosai",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#07090F"
+    },
+    "android": {
+      "package": "com.lifeos.ai",
+      "adaptiveIcon": {
+        "backgroundColor": "#07090F"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow LifeOS AI to scan documents, notes, and assignments."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow LifeOS AI to trigger location-aware reminders when you arrive at saved places."
+        }
+      ],
+      "expo-notifications"
+    ]
+  }
+}
