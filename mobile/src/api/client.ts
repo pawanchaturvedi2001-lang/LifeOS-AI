@@ -2,11 +2,16 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 
 export const TOKEN_KEY = "lifeos_mobile_token";
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000/api";
+const PRODUCTION_API_URL = "https://lifeos-ai-backend-2lz3.onrender.com/api";
+const API_BASE =
+  process.env.EXPO_PUBLIC_API_URL ||
+  (typeof __DEV__ !== "undefined" && __DEV__
+    ? "http://10.0.2.2:8000/api"
+    : PRODUCTION_API_URL);
 
 export const api = axios.create({
   baseURL: API_BASE,
-  timeout: 20000,
+  timeout: 45000,
 });
 
 api.interceptors.request.use(async (config) => {
