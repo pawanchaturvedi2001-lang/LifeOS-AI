@@ -31,6 +31,8 @@ node_modules/
 web/dist/
 web/.vite/
 mobile/.expo/
+mobile/android/
+mobile/ios/
 mobile/dist/
 mobile/web-build/
 *.tsbuildinfo
