@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_MB: int = 15
+    DB_SSL_ROOT_CERT: str = ""
     CLOUDINARY_URL: str = ""
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_KEY: str = ""
@@ -80,9 +81,28 @@ class Settings(BaseSettings):
             sslmode = params.get("sslmode", "")
             host = (raw_parsed.hostname or "").lower()
             is_local = host in ("localhost", "127.0.0.1", "postgres", "")
-            if sslmode in ("require", "verify-ca", "verify-full") or (
-                not is_local and sslmode != "disable"
-            ):
+            is_render_internal = host.startswith("dpg-") and "." not in host
+
+            if sslmode == "disable":
+                return {}
+
+            if self.DB_SSL_ROOT_CERT:
+                return {
+                    "ssl_context": ssl.create_default_context(
+                        cafile=self.DB_SSL_ROOT_CERT
+                    )
+                }
+
+            if is_render_internal and sslmode not in ("verify-ca", "verify-full"):
+                # Render internal PostgreSQL (`dpg-*` without FQDN) uses TLS with a self-signed
+                # certificate. Keep TLS encryption enabled while disabling hostname/CA verification
+                # exclusively for this internal private-network connection.
+                ssl_context = ssl.create_default_context()
+                ssl_context.check_hostname = False
+                ssl_context.verify_mode = ssl.CERT_NONE
+                return {"ssl_context": ssl_context}
+
+            if sslmode in ("require", "verify-ca", "verify-full") or not is_local:
                 return {"ssl_context": ssl.create_default_context()}
         return {}
 
