@@ -29,6 +29,7 @@ Base URL: `/api` (Interactive Swagger UI available at `/docs`)
 | `POST` | `/api/ai/chat` | Conversational assistant with structured task extraction & confirmation |
 | `POST` | `/api/ai/confirm` | Confirm or cancel a pending AI action |
 | `POST` | `/api/ai/extract-task` | Extract structured task JSON from English/Hindi text or voice transcript |
+| `POST` | `/api/ai/voice-to-task` | Upload mobile/web voice audio (or transcript hint) for English/Hindi speech-to-task extraction |
 | `POST` | `/api/ai/plan-day` | Generate prioritized daily focus schedule & 7-day roadmap |
 | `POST` | `/api/ai/apply-plan` | Persist user-approved schedule blocks |
 | `GET` | `/api/ai/conversations` | List recent assistant conversations |

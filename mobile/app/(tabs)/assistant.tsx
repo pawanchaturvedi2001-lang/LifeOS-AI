@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { aiApi } from "../../src/api/client";
+import { aiApi, tasksApi } from "../../src/api/client";
 import { COLORS } from "../../src/theme";
 
 const QUICK_HINDI_ENGLISH = [
@@ -35,14 +35,59 @@ export default function VoiceAssistantScreen() {
   const toggleRecording = async () => {
     try {
       if (recording) {
+        const uri = recording.getURI();
         await recording.stopAndUnloadAsync();
         setRecording(null);
-        Alert.alert(
-          "Voice Captured",
-          "Audio clip recorded! Review or refine your recognized command below before sending."
-        );
-        if (!input.trim()) {
-          setInput("Remind me to complete my project submission tomorrow at 5 PM");
+
+        if (!uri) {
+          Alert.alert("Voice Capture", "No audio file URI was produced.");
+          return;
+        }
+
+        try {
+          const hint = input.trim() || undefined;
+          const voiceRes = await aiApi.voiceToTask(uri, hint, "auto");
+          const transcript = voiceRes.transcript;
+          const extraction = voiceRes.extraction;
+
+          if (transcript) {
+            setMessages((prev) => [
+              ...prev,
+              { id: `v-${Date.now()}`, role: "user", content: transcript },
+            ]);
+          }
+
+          if (extraction?.clarification_needed) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `va-${Date.now()}`,
+                role: "assistant",
+                content:
+                  extraction.clarification_question ||
+                  "Please type or speak your task details.",
+              },
+            ]);
+          } else if (extraction?.extracted_task) {
+            const ex = extraction.extracted_task;
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `va-${Date.now()}`,
+                role: "assistant",
+                content: `Voice understood (${extraction.language_detected.toUpperCase()}): ${ex.title}`,
+                requires_confirmation: true,
+                extracted_task: ex,
+                is_voice_extraction: true,
+              },
+            ]);
+          }
+          setInput("");
+        } catch {
+          Alert.alert(
+            "Voice Upload Failed",
+            "Could not process voice clip with the backend."
+          );
         }
         return;
       }
@@ -93,12 +138,37 @@ export default function VoiceAssistantScreen() {
     }
   };
 
-  const confirmAction = async (messageId: string, confirm: boolean) => {
-    const res = await aiApi.confirm({ message_id: messageId, confirm });
+  const confirmAction = async (msg: any, confirm: boolean) => {
+    if (msg.is_voice_extraction) {
+      let reply = "Cancelled voice task.";
+      if (confirm && msg.extracted_task) {
+        const created = await tasksApi.create({
+          title: msg.extracted_task.title,
+          description: msg.extracted_task.description,
+          priority: msg.extracted_task.priority,
+          category: msg.extracted_task.category,
+          due_date: msg.extracted_task.due_date,
+          due_time: msg.extracted_task.due_time,
+          estimated_minutes: msg.extracted_task.estimated_minutes,
+          source: "voice",
+        });
+        reply = `Confirmed and saved voice task: '${created.title}'.`;
+      }
+      setMessages((prev) =>
+        prev
+          .map((m) =>
+            m.id === msg.id ? { ...m, requires_confirmation: false } : m
+          )
+          .concat({ id: `c-${Date.now()}`, role: "assistant", content: reply })
+      );
+      return;
+    }
+
+    const res = await aiApi.confirm({ message_id: msg.id, confirm });
     setMessages((prev) =>
       prev
         .map((m) =>
-          m.id === messageId ? { ...m, requires_confirmation: false } : m
+          m.id === msg.id ? { ...m, requires_confirmation: false } : m
         )
         .concat({ id: `c-${Date.now()}`, role: "assistant", content: res.reply })
     );
@@ -131,13 +201,13 @@ export default function VoiceAssistantScreen() {
                 </Text>
                 <View style={styles.confirmRow}>
                   <TouchableOpacity
-                    onPress={() => confirmAction(m.id, true)}
+                    onPress={() => confirmAction(m, true)}
                     style={styles.confirmBtn}
                   >
                     <Text style={styles.confirmBtnText}>Confirm & Save</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    onPress={() => confirmAction(m.id, false)}
+                    onPress={() => confirmAction(m, false)}
                     style={styles.cancelBtn}
                   >
                     <Text style={styles.confirmBtnText}>Cancel</Text>

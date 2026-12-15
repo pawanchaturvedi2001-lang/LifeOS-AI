@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.models import User
 from app.schemas.auth import (
@@ -44,9 +45,11 @@ def logout(
 @router.post("/forgot-password", response_model=MessageResponse)
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     reset_token = auth_service.request_password_reset(db, payload.email)
+    settings = get_settings()
+    expose_token = settings.APP_ENV in ("development", "test")
     return MessageResponse(
         message="If an account matches this email, a password reset token has been generated.",
-        reset_token=reset_token,
+        reset_token=reset_token if expose_token else None,
     )
 
 

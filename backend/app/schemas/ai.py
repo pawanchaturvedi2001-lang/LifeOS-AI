@@ -63,6 +63,11 @@ class AIExtractTaskResponse(BaseModel):
     saved_task: Optional[TaskResponse] = None
 
 
+class VoiceToTaskResponse(BaseModel):
+    transcript: str
+    extraction: AIExtractTaskResponse
+
+
 class PlannerBlock(BaseModel):
     task_id: str
     title: str

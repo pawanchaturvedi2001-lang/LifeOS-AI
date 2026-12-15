@@ -1,10 +1,12 @@
+import base64
 from datetime import date, datetime, timedelta, timezone
 import json
+from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -17,6 +19,7 @@ from app.schemas.ai import (
     AIExtractTaskRequest,
     AIExtractTaskResponse,
     ExtractedTaskPayload,
+    VoiceToTaskResponse,
 )
 from app.schemas.task import TaskCreate, TaskResponse
 from app.services.activity_service import log_activity
@@ -668,3 +671,119 @@ def get_user_conversations(db: Session, user_id: str) -> List[Conversation]:
         .limit(20)
         .all()
     )
+
+
+async def _transcribe_audio_with_ai(
+    audio_bytes: bytes, mime_type: str, filename: str
+) -> Optional[str]:
+    """Transcribe English or Hindi voice audio using Gemini multimodal or OpenAI Whisper."""
+    if settings.AI_PROVIDER.lower() == "gemini" and settings.GEMINI_API_KEY:
+        b64 = base64.b64encode(audio_bytes).decode("ascii")
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+        )
+        body = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "text": (
+                                "Transcribe this spoken audio verbatim in its original language "
+                                "(English or Hindi). Return only the spoken text."
+                            )
+                        },
+                        {"inline_data": {"mime_type": mime_type, "data": b64}},
+                    ],
+                }
+            ]
+        }
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        except Exception as exc:
+            logger.warning("Gemini audio transcription fallback triggered: %s", exc)
+
+    if settings.OPENAI_API_KEY:
+        url = "https://api.openai.com/v1/audio/transcriptions"
+        headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    url,
+                    headers=headers,
+                    data={"model": "whisper-1"},
+                    files={"file": (filename, audio_bytes, mime_type)},
+                )
+                resp.raise_for_status()
+                return resp.json().get("text", "").strip()
+        except Exception as exc:
+            logger.warning("OpenAI Whisper transcription fallback triggered: %s", exc)
+
+    return None
+
+
+async def process_voice_audio(
+    db: Session,
+    user_id: str,
+    *,
+    audio: Optional[UploadFile] = None,
+    transcript_hint: Optional[str] = None,
+    language: str = "auto",
+    save_immediately: bool = False,
+) -> VoiceToTaskResponse:
+    """Transcribe uploaded audio (or process transcript hint) and extract structured task data."""
+    transcript = (transcript_hint or "").strip()
+
+    if audio is not None:
+        raw_bytes = await audio.read()
+        if len(raw_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Audio file exceeds 15 MB limit.",
+            )
+        filename = Path(audio.filename or "voice.m4a").name
+        ext = Path(filename).suffix.lower()
+        mime_map = {
+            ".m4a": "audio/mp4",
+            ".mp4": "audio/mp4",
+            ".wav": "audio/wav",
+            ".mp3": "audio/mpeg",
+            ".webm": "audio/webm",
+            ".ogg": "audio/ogg",
+        }
+        mime_type = audio.content_type or mime_map.get(ext, "audio/mp4")
+        ai_transcript = await _transcribe_audio_with_ai(raw_bytes, mime_type, filename)
+        if ai_transcript:
+            transcript = ai_transcript
+
+    if not transcript:
+        return VoiceToTaskResponse(
+            transcript="",
+            extraction=AIExtractTaskResponse(
+                intent="clarify",
+                language_detected=language if language in ("en", "hi") else "en",
+                confidence=0.0,
+                clarification_needed=True,
+                clarification_question=(
+                    "Audio captured. Configure GEMINI_API_KEY or OPENAI_API_KEY for cloud "
+                    "speech-to-text, or provide your spoken command text."
+                ),
+            ),
+        )
+
+    extraction = await extract_task_from_text(
+        db,
+        user_id,
+        AIExtractTaskRequest(
+            text=transcript,
+            language=language if language in ("auto", "en", "hi") else "auto",
+            source="voice",
+            save_immediately=save_immediately,
+        ),
+    )
+    return VoiceToTaskResponse(transcript=transcript, extraction=extraction)

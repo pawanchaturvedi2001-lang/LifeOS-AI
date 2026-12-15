@@ -61,6 +61,27 @@ export const aiApi = {
     source?: "ai_assistant" | "voice";
     save_immediately?: boolean;
   }) => api.post("/ai/extract-task", data).then((r) => r.data),
+  voiceToTask: async (
+    audioUri: string,
+    transcriptHint?: string,
+    language = "auto"
+  ) => {
+    const formData = new FormData();
+    formData.append("audio", {
+      uri: audioUri,
+      name: `voice_${Date.now()}.m4a`,
+      type: "audio/mp4",
+    } as unknown as Blob);
+    if (transcriptHint) {
+      formData.append("transcript_hint", transcriptHint);
+    }
+    formData.append("language", language);
+    return api
+      .post("/ai/voice-to-task", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+      .then((r) => r.data);
+  },
   planDay: (data: { target_date?: string; include_weekly?: boolean }) =>
     api.post("/ai/plan-day", data).then((r) => r.data),
   applyPlan: (blocks: unknown[]) =>

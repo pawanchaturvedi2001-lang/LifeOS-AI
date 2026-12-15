@@ -52,6 +52,22 @@ def test_ai_chat_clarification_confirmation_and_hindi_voice(
     assert hindi.json()["extracted_task"]["due_time"] == "18:00"
     assert hindi.json()["saved_task"]["source"] == "voice"
 
+    # 5. Multipart voice audio upload endpoint
+    voice_upload = client.post(
+        "/api/ai/voice-to-task",
+        headers=auth_headers,
+        files={"audio": ("clip.m4a", b"FAKE_M4A_BYTES", "audio/mp4")},
+        data={
+            "transcript_hint": "Remind me to call mentor tomorrow at 11 AM",
+            "language": "auto",
+            "save_immediately": "false",
+        },
+    )
+    assert voice_upload.status_code == 200
+    vbody = voice_upload.json()
+    assert "call mentor" in vbody["transcript"].lower()
+    assert vbody["extraction"]["extracted_task"]["due_time"] == "11:00"
+
 
 def test_smart_daily_planner_with_overdue_and_approval(
     client: TestClient, auth_headers: dict

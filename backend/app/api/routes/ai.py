@@ -1,6 +1,6 @@
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,6 +15,7 @@ from app.schemas.ai import (
     AIPlanDayResponse,
     ApplyPlanRequest,
     ConversationOut,
+    VoiceToTaskResponse,
 )
 from app.schemas.task import TaskResponse
 from app.services import ai_service, planner_service
@@ -48,6 +49,25 @@ async def extract_task(
     db: Session = Depends(get_db),
 ):
     return await ai_service.extract_task_from_text(db, current_user.id, payload)
+
+
+@router.post("/voice-to-task", response_model=VoiceToTaskResponse)
+async def voice_to_task(
+    audio: Optional[UploadFile] = File(None),
+    transcript_hint: Optional[str] = Form(None),
+    language: str = Form("auto"),
+    save_immediately: bool = Form(False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await ai_service.process_voice_audio(
+        db,
+        current_user.id,
+        audio=audio,
+        transcript_hint=transcript_hint,
+        language=language,
+        save_immediately=save_immediately,
+    )
 
 
 @router.post("/plan-day", response_model=AIPlanDayResponse)

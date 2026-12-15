@@ -28,6 +28,13 @@ logger = get_logger(__name__)
 async def lifespan(_: FastAPI):
     settings.upload_path.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
+    if (
+        settings.APP_ENV == "production"
+        and "change-in-production" in settings.JWT_SECRET_KEY
+    ):
+        logger.warning(
+            "SECURITY WARNING: JWT_SECRET_KEY is using the default placeholder in production!"
+        )
     logger.info("LifeOS AI backend started (%s)", settings.APP_ENV)
     yield
 
@@ -45,6 +52,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -36,6 +36,7 @@ docker compose up --build -d
 - PostgreSQL: `localhost:5432`
 
 ## 3. Cloud Deployment
-- **Backend + PostgreSQL**: Deploy `backend/Dockerfile` to Render, Railway, or Fly.io with managed PostgreSQL (`DATABASE_URL`), `JWT_SECRET_KEY`, `GEMINI_API_KEY`, and `CORS_ORIGINS`.
-- **Web App**: Deploy `web/` to Vercel or Netlify (`npm run build`, output `dist/`, `VITE_API_URL=https://your-api-domain/api`).
-- **Android APK**: Run `eas build -p android --profile preview` inside `mobile/`.
+- **Backend + Managed PostgreSQL (Render)**: Blueprint included at [`render.yaml`](../render.yaml). Connect your GitHub repo on Render -> **New Blueprint** -> set `GEMINI_API_KEY` (or `OPENAI_API_KEY`) and `CORS_ORIGINS`. Render runs `alembic upgrade head` automatically via [`backend/Dockerfile`](../backend/Dockerfile).
+- **Web App (Vercel)**: Root directory `web/`, build command `npm run build`, output directory `dist/`, SPA rewrites configured via [`web/vercel.json`](../web/vercel.json). Set `VITE_API_URL=https://<your-render-service>.onrender.com/api`.
+- **Android APK (Expo EAS)**: Build profiles configured in [`mobile/eas.json`](../mobile/eas.json). Set `EXPO_PUBLIC_API_URL` and run `eas build -p android --profile preview` inside `mobile/`.
+- **GitHub Actions CI**: Automated backend `pytest`, web `vitest` + `vite build`, and mobile `tsc --noEmit` run on pushes/PRs to `main` and `dev` via [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).

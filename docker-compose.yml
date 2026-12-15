@@ -24,7 +24,7 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-lifeos}:${POSTGRES_PASSWORD:-lifeos_secret}@postgres:5432/${POSTGRES_DB:-lifeos_ai}
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-lifeos}:${POSTGRES_PASSWORD:-lifeos_secret}@postgres:5432/${POSTGRES_DB:-lifeos_ai}
     ports:
       - "8000:8000"
     depends_on:
