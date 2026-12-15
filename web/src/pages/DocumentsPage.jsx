@@ -7,6 +7,7 @@ export default function DocumentsPage() {
   const [selectedDoc, setSelectedDoc] = useState(null);
   const [ocrOverride, setOcrOverride] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [confirmMessage, setConfirmMessage] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -54,19 +55,23 @@ export default function DocumentsPage() {
   };
 
   const confirmTasks = async () => {
-    if (!selectedDoc) return;
+    if (!selectedDoc || confirming) return;
+    setConfirming(true);
     setErrorMsg("");
     try {
       const res = await documentsApi.confirmTasks(
         selectedDoc.id,
         selectedDoc.suggested_tasks
       );
+      setSelectedDoc({ ...selectedDoc, status: "confirmed" });
       setConfirmMessage(
         `Created ${res.created_tasks.length} task(s) from ${selectedDoc.filename}.`
       );
       await loadDocs();
     } catch {
       setErrorMsg("Could not confirm tasks from this document.");
+    } finally {
+      setConfirming(false);
     }
   };
 
@@ -202,8 +207,16 @@ export default function DocumentsPage() {
                   <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
                     Suggested Tasks (Review, Edit & Confirm)
                   </p>
-                  <button onClick={confirmTasks} className="btn-primary text-xs py-2">
-                    Confirm & Create Tasks
+                  <button
+                    onClick={confirmTasks}
+                    disabled={confirming || selectedDoc.status === "confirmed"}
+                    className="btn-primary text-xs py-2"
+                  >
+                    {confirming
+                      ? "Saving Tasks..."
+                      : selectedDoc.status === "confirmed"
+                      ? "Tasks Confirmed"
+                      : "Confirm & Create Tasks"}
                   </button>
                 </div>
 

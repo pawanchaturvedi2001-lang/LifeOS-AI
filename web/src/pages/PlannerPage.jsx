@@ -13,7 +13,7 @@ export default function PlannerPage() {
   const [appliedMsg, setAppliedMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  const generatePlan = async () => {
+  const generatePlan = async (retried = false) => {
     setLoading(true);
     setAppliedMsg("");
     setErrorMsg("");
@@ -26,6 +26,9 @@ export default function PlannerPage() {
       });
       setPlan(data);
     } catch {
+      if (!retried) {
+        return generatePlan(true);
+      }
       setErrorMsg("Unable to generate daily plan right now.");
     } finally {
       setLoading(false);
@@ -33,7 +36,7 @@ export default function PlannerPage() {
   };
 
   useEffect(() => {
-    generatePlan();
+    generatePlan(false);
   }, []);
 
   const applySchedule = async () => {
@@ -59,7 +62,7 @@ export default function PlannerPage() {
           </p>
         </div>
 
-        <button onClick={generatePlan} disabled={loading} className="btn-primary">
+        <button onClick={() => generatePlan(false)} disabled={loading} className="btn-primary">
           <Sparkles className="h-4 w-4" />
           {loading ? "Planning..." : "Regenerate Plan"}
         </button>
