@@ -8,6 +8,7 @@ services:
   - type: web
     name: lifeos-ai-backend
     runtime: docker
+    branch: dev
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     plan: free

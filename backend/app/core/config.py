@@ -1,6 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+import ssl
+from typing import Any, Dict, List
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -55,7 +57,34 @@ class Settings(BaseSettings):
             url = url.replace("postgres://", "postgresql+pg8000://", 1)
         elif url.startswith("postgresql://") and "+" not in url.split("://", 1)[0]:
             url = url.replace("postgresql://", "postgresql+pg8000://", 1)
+
+        if url.startswith("postgresql+pg8000://"):
+            parsed = urlparse(url)
+            unsupported = {"sslmode", "channel_binding", "sslrootcert", "sslcert", "sslkey"}
+            filtered_qs = [
+                (k, v)
+                for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+                if k.lower() not in unsupported
+            ]
+            url = urlunparse(parsed._replace(query=urlencode(filtered_qs)))
         return url
+
+    @property
+    def database_connect_args(self) -> Dict[str, Any]:
+        db_url = self.normalized_database_url
+        if db_url.startswith("sqlite"):
+            return {"check_same_thread": False}
+        if db_url.startswith("postgresql+pg8000://"):
+            raw_parsed = urlparse(self.DATABASE_URL)
+            params = {k.lower(): v.lower() for k, v in parse_qsl(raw_parsed.query)}
+            sslmode = params.get("sslmode", "")
+            host = (raw_parsed.hostname or "").lower()
+            is_local = host in ("localhost", "127.0.0.1", "postgres", "")
+            if sslmode in ("require", "verify-ca", "verify-full") or (
+                not is_local and sslmode != "disable"
+            ):
+                return {"ssl_context": ssl.create_default_context()}
+        return {}
 
     @property
     def upload_path(self) -> Path:

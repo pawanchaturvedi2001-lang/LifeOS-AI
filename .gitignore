@@ -27,6 +27,7 @@ backend/uploads/*
 
 # Node / Web / Mobile
 node_modules/
+.vercel
 web/dist/
 web/.vite/
 mobile/.expo/

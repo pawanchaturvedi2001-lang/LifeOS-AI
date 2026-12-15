@@ -8,11 +8,9 @@ from app.core.config import get_settings
 settings = get_settings()
 db_url = settings.normalized_database_url
 
-connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
-
 engine = create_engine(
     db_url,
-    connect_args=connect_args,
+    connect_args=settings.database_connect_args,
     pool_pre_ping=True,
 )
 
