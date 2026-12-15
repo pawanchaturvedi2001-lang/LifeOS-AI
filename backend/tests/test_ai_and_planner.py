@@ -2,6 +2,8 @@ from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
+from app.services import ai_service
+
 
 def test_ai_chat_clarification_confirmation_and_hindi_voice(
     client: TestClient, auth_headers: dict
@@ -114,3 +116,70 @@ def test_smart_daily_planner_with_overdue_and_approval(
     applied = client.post("/api/ai/apply-plan", headers=auth_headers, json={"blocks": blocks})
     assert applied.status_code == 200
     assert len(applied.json()) >= 2
+
+
+def test_gemini_header_and_json_sanitization(monkeypatch):
+    import asyncio
+    import json
+
+    captured = {}
+
+    class DummyResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": "```json\n"
+                                    + json.dumps(
+                                        {
+                                            "intent": "create_task",
+                                            "language": "hi",
+                                            "extracted_task": {
+                                                "title": "Submit Lab Report",
+                                                "priority": None,
+                                                "estimated_minutes": None,
+                                                "reminder_type": "invalid",
+                                            },
+                                        }
+                                    )
+                                    + "\n```"
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    class DummyClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["headers"] = headers
+            return DummyResp()
+
+    monkeypatch.setattr(ai_service.settings, "AI_PROVIDER", "gemini")
+    monkeypatch.setattr(ai_service.settings, "GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(ai_service.httpx, "AsyncClient", DummyClient)
+
+    result = asyncio.run(ai_service._call_llm_json("sys", "usr"))
+    assert "?key=" not in captured["url"]
+    assert captured["headers"]["x-goog-api-key"] == "test-gemini-key"
+    sanitized = ai_service._sanitize_extracted_task(result["extracted_task"])
+    assert sanitized is not None
+    assert sanitized.priority == "medium"
+    assert sanitized.estimated_minutes == 30
+    assert sanitized.reminder_type == "none"

@@ -36,8 +36,9 @@ async def _vision_ocr_with_ai(content_bytes: bytes, mime_type: str) -> Optional[
     if settings.AI_PROVIDER.lower() == "gemini" and settings.GEMINI_API_KEY:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+            f"{settings.GEMINI_MODEL}:generateContent"
         )
+        headers = {"x-goog-api-key": settings.GEMINI_API_KEY}
         body = {
             "contents": [
                 {
@@ -56,12 +57,12 @@ async def _vision_ocr_with_ai(content_bytes: bytes, mime_type: str) -> Optional[
         }
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(url, json=body)
+                resp = await client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()
                 return data["candidates"][0]["content"]["parts"][0]["text"]
         except Exception as exc:
-            logger.warning("Gemini Vision OCR fallback triggered: %s", exc)
+            logger.warning("Gemini Vision OCR fallback triggered (%s)", type(exc).__name__)
 
     if settings.OPENAI_API_KEY:
         url = "https://api.openai.com/v1/chat/completions"

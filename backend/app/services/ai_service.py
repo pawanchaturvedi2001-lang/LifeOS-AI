@@ -174,6 +174,34 @@ def _clean_task_title(text: str) -> str:
     return ""
 
 
+def _strip_json_fences(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return cleaned.strip()
+
+
+def _sanitize_extracted_task(raw: Any) -> Optional[ExtractedTaskPayload]:
+    if not isinstance(raw, dict) or not raw.get("title"):
+        return None
+    data = dict(raw)
+    valid_priorities = {"low", "medium", "high", "urgent"}
+    valid_reminders = {"none", "time", "location"}
+
+    if data.get("priority") not in valid_priorities:
+        data["priority"] = "medium"
+    if data.get("reminder_type") not in valid_reminders:
+        data["reminder_type"] = "none"
+    if not data.get("category"):
+        data["category"] = "general"
+    if not isinstance(data.get("estimated_minutes"), int) or data["estimated_minutes"] <= 0:
+        data["estimated_minutes"] = 30
+    if not data.get("language"):
+        data["language"] = "en"
+    return ExtractedTaskPayload(**data)
+
+
 async def _call_llm_json(system_prompt: str, user_prompt: str) -> Optional[Dict[str, Any]]:
     """Call Gemini or OpenAI REST API if keys are configured; return parsed JSON or None."""
     provider = settings.AI_PROVIDER.lower()
@@ -181,8 +209,9 @@ async def _call_llm_json(system_prompt: str, user_prompt: str) -> Optional[Dict[
     if provider == "gemini" and settings.GEMINI_API_KEY:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+            f"{settings.GEMINI_MODEL}:generateContent"
         )
+        headers = {"x-goog-api-key": settings.GEMINI_API_KEY}
         body = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -193,13 +222,13 @@ async def _call_llm_json(system_prompt: str, user_prompt: str) -> Optional[Dict[
         }
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
-                resp = await client.post(url, json=body)
+                resp = await client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()
                 raw = data["candidates"][0]["content"]["parts"][0]["text"]
-                return json.loads(raw)
+                return json.loads(_strip_json_fences(raw))
         except Exception as exc:
-            logger.warning("Gemini API fallback triggered: %s", exc)
+            logger.warning("Gemini API fallback triggered (%s)", type(exc).__name__)
 
     if settings.OPENAI_API_KEY:
         url = "https://api.openai.com/v1/chat/completions"
@@ -403,8 +432,7 @@ async def extract_task_from_text(
         payload.text, payload.language
     )
 
-    extracted_raw = parsed.get("extracted_task")
-    extracted = ExtractedTaskPayload(**extracted_raw) if extracted_raw else None
+    extracted = _sanitize_extracted_task(parsed.get("extracted_task"))
     saved_task = None
 
     if payload.save_immediately and extracted and not parsed.get("clarification_needed"):
@@ -485,10 +513,22 @@ async def handle_ai_chat(
     )
 
     intent = parsed.get("intent", "general_chat")
-    extracted_raw = parsed.get("extracted_task")
-    extracted = ExtractedTaskPayload(**extracted_raw) if extracted_raw else None
+    extracted = _sanitize_extracted_task(parsed.get("extracted_task"))
     clarification_needed = bool(parsed.get("clarification_needed", False))
-    requires_confirmation = bool(parsed.get("requires_confirmation", False))
+    requires_confirmation = bool(
+        parsed.get(
+            "requires_confirmation",
+            extracted is not None
+            and not clarification_needed
+            and intent in ("create_task", "schedule_meeting", "create_reminder"),
+        )
+    )
+    if (
+        extracted is not None
+        and not clarification_needed
+        and intent in ("create_task", "schedule_meeting", "create_reminder")
+    ):
+        requires_confirmation = True
     reply = parsed.get("reply") or "How can I help organize your day?"
 
     pending_tasks: List[TaskResponse] = []
@@ -681,8 +721,9 @@ async def _transcribe_audio_with_ai(
         b64 = base64.b64encode(audio_bytes).decode("ascii")
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+            f"{settings.GEMINI_MODEL}:generateContent"
         )
+        headers = {"x-goog-api-key": settings.GEMINI_API_KEY}
         body = {
             "contents": [
                 {
@@ -701,12 +742,12 @@ async def _transcribe_audio_with_ai(
         }
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
-                resp = await client.post(url, json=body)
+                resp = await client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()
                 return data["candidates"][0]["content"]["parts"][0]["text"].strip()
         except Exception as exc:
-            logger.warning("Gemini audio transcription fallback triggered: %s", exc)
+            logger.warning("Gemini audio transcription fallback triggered (%s)", type(exc).__name__)
 
     if settings.OPENAI_API_KEY:
         url = "https://api.openai.com/v1/audio/transcriptions"
