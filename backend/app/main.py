@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
 
 from app.api.routes import (
     ai,
@@ -15,7 +16,7 @@ from app.api.routes import (
     tasks,
 )
 from app.core.config import get_settings
-from app.core.database import Base, engine
+from app.core.database import Base, engine, get_db
 from app.core.logging_config import get_logger, setup_logging
 import app.models  # noqa: F401 - register models
 
@@ -80,3 +81,8 @@ def root():
         "docs": "/docs",
         "health": f"{prefix}/health",
     }
+
+
+@app.get("/health", tags=["Health"])
+def root_health(db: Session = Depends(get_db)):
+    return health.health_check(db=db)

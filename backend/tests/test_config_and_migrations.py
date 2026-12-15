@@ -3,8 +3,18 @@ import ssl
 
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+
+
+def test_health_endpoints(client: TestClient):
+    r1 = client.get("/health")
+    r2 = client.get("/api/health")
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r1.json()["status"] == "ok"
+    assert r2.json()["status"] == "ok"
 
 
 def test_postgres_url_normalization_and_ssl_connect_args():
