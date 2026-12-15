@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { Bot, Check, Mic, Send, Sparkles, X } from "lucide-react";
-import { aiApi } from "../api/client";
+import React, { useEffect, useRef, useState } from "react";
+import { Bot, Check, Mic, PlusCircle, Send, Sparkles, Square, X } from "lucide-react";
+import { aiApi, tasksApi } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 
 const SAMPLE_PROMPTS = [
@@ -12,20 +12,23 @@ const SAMPLE_PROMPTS = [
   "kal shaam 6 baje gym jaana hai",
 ];
 
+const INITIAL_MSG = {
+  id: "welcome",
+  role: "assistant",
+  content:
+    "Hi! I am your LifeOS AI Assistant. Tell me what you want to schedule, ask what is pending, or speak in English or Hindi. I will always ask before making changes.",
+};
+
 export default function AssistantPage() {
   const { user } = useAuth();
-  const [messages, setMessages] = useState([
-    {
-      id: "welcome",
-      role: "assistant",
-      content:
-        "Hi! I am your LifeOS AI Assistant. Tell me what you want to schedule, ask what is pending, or speak in English or Hindi. I will always ask before making changes.",
-    },
-  ]);
+  const [messages, setMessages] = useState([INITIAL_MSG]);
   const [conversationId, setConversationId] = useState(null);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState("");
+  const mediaRecorderRef = useRef(null);
+  const chunksRef = useRef([]);
 
   useEffect(() => {
     aiApi
@@ -39,10 +42,17 @@ export default function AssistantPage() {
       .catch(() => {});
   }, []);
 
+  const startNewChat = () => {
+    setConversationId(null);
+    setMessages([INITIAL_MSG]);
+    setVoiceNotice("");
+  };
+
   const sendMessage = async (textOverride) => {
     const content = (textOverride ?? input).trim();
     if (!content || sending) return;
     setInput("");
+    setVoiceNotice("");
     setSending(true);
 
     const tempUserMsg = {
@@ -87,42 +97,130 @@ export default function AssistantPage() {
     }
   };
 
-  const handleConfirm = async (messageId, confirm) => {
-    const res = await aiApi.confirm({ message_id: messageId, confirm });
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === messageId
-          ? { ...m, requires_confirmation: false, confirmed: confirm }
-          : m
-      )
-    );
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `conf-${Date.now()}`,
-        role: "assistant",
-        content: res.reply,
-      },
-    ]);
+  const handleConfirm = async (msg, confirm) => {
+    try {
+      if (msg.is_voice_extraction) {
+        let reply = "Cancelled voice task.";
+        if (confirm && msg.extracted_task) {
+          const ex = msg.extracted_task;
+          const created = await tasksApi.create({
+            title: ex.title,
+            description: ex.description,
+            priority: ex.priority,
+            category: ex.category,
+            due_date: ex.due_date,
+            due_time: ex.due_time,
+            estimated_minutes: ex.estimated_minutes,
+            source: "voice",
+          });
+          reply = `Confirmed and saved voice task: '${created.title}'.`;
+        }
+        setMessages((prev) =>
+          prev
+            .map((m) =>
+              m.id === msg.id ? { ...m, requires_confirmation: false, confirmed: confirm } : m
+            )
+            .concat({ id: `conf-${Date.now()}`, role: "assistant", content: reply })
+        );
+        return;
+      }
+
+      const res = await aiApi.confirm({ message_id: msg.id, confirm });
+      setMessages((prev) =>
+        prev
+          .map((m) =>
+            m.id === msg.id
+              ? { ...m, requires_confirmation: false, confirmed: confirm }
+              : m
+          )
+          .concat({ id: `conf-${Date.now()}`, role: "assistant", content: res.reply })
+      );
+    } catch {
+      setVoiceNotice("Could not confirm action right now. Please try again.");
+    }
   };
 
-  const handleVoice = () => {
+  const handleVoice = async () => {
+    setVoiceNotice("");
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      alert("SpeechRecognition is unavailable in this browser.");
+    if (SpeechRec) {
+      const rec = new SpeechRec();
+      rec.lang = user?.preferred_language === "hi" ? "hi-IN" : "en-US";
+      rec.onstart = () => setListening(true);
+      rec.onend = () => setListening(false);
+      rec.onerror = () => {
+        setListening(false);
+        setVoiceNotice("Speech recognition could not capture audio.");
+      };
+      rec.onresult = (e) => setInput(e.results[0][0].transcript);
+      rec.start();
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = user?.preferred_language === "hi" ? "hi-IN" : "en-US";
-    rec.onstart = () => setListening(true);
-    rec.onend = () => setListening(false);
-    rec.onresult = (e) => setInput(e.results[0][0].transcript);
-    rec.start();
+
+    if (mediaRecorderRef.current && listening) {
+      mediaRecorderRef.current.stop();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setVoiceNotice("Microphone recording is unavailable in this browser.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setListening(false);
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        try {
+          const voiceRes = await aiApi.voiceToTask(blob, input.trim(), "auto");
+          const ex = voiceRes.extraction?.extracted_task;
+          if (voiceRes.transcript) {
+            setMessages((prev) => [
+              ...prev,
+              { id: `vu-${Date.now()}`, role: "user", content: voiceRes.transcript },
+            ]);
+          }
+          if (ex) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `va-${Date.now()}`,
+                role: "assistant",
+                content: `Voice understood (${voiceRes.extraction.language_detected.toUpperCase()}): ${ex.title}`,
+                requires_confirmation: true,
+                extracted_task: ex,
+                is_voice_extraction: true,
+              },
+            ]);
+          } else {
+            setVoiceNotice(
+              voiceRes.extraction?.clarification_question ||
+                "Audio captured. Type your command if speech-to-text returned empty."
+            );
+          }
+        } catch {
+          setVoiceNotice("Could not process audio upload.");
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setListening(true);
+      setVoiceNotice("Recording audio... click Stop when finished.");
+    } catch {
+      setVoiceNotice("Microphone permission denied.");
+    }
   };
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Bot className="h-6 w-6 text-indigo-400" /> AI Personal Assistant
@@ -131,6 +229,9 @@ export default function AssistantPage() {
             Bilingual (English + Hindi) NLU with structured extraction and confirmation
           </p>
         </div>
+        <button onClick={startNewChat} className="btn-secondary text-xs">
+          <PlusCircle className="h-4 w-4" /> New Chat
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -144,6 +245,12 @@ export default function AssistantPage() {
           </button>
         ))}
       </div>
+
+      {voiceNotice && (
+        <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3.5 py-2 text-xs text-cyan-200">
+          {voiceNotice}
+        </div>
+      )}
 
       <div className="glass-card p-5 space-y-4 min-h-[420px] max-h-[560px] overflow-y-auto">
         {messages.map((msg) => (
@@ -189,13 +296,13 @@ export default function AssistantPage() {
                   </p>
                   <div className="flex gap-2 pt-1">
                     <button
-                      onClick={() => handleConfirm(msg.id, true)}
+                      onClick={() => handleConfirm(msg, true)}
                       className="btn-primary text-xs py-1.5 px-3"
                     >
                       <Check className="h-3.5 w-3.5" /> Confirm & Save
                     </button>
                     <button
-                      onClick={() => handleConfirm(msg.id, false)}
+                      onClick={() => handleConfirm(msg, false)}
                       className="btn-secondary text-xs py-1.5 px-3"
                     >
                       <X className="h-3.5 w-3.5" /> Cancel
@@ -225,9 +332,10 @@ export default function AssistantPage() {
         <button
           type="button"
           onClick={handleVoice}
+          aria-label={listening ? "Stop recording" : "Start voice input"}
           className={`btn-secondary ${listening ? "border-rose-500 text-rose-400" : ""}`}
         >
-          <Mic className="h-4 w-4" />
+          {listening ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
         </button>
         <button type="submit" disabled={sending} className="btn-primary">
           <Send className="h-4 w-4" /> Send

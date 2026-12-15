@@ -11,10 +11,12 @@ export default function PlannerPage() {
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(false);
   const [appliedMsg, setAppliedMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const generatePlan = async () => {
     setLoading(true);
     setAppliedMsg("");
+    setErrorMsg("");
     try {
       const data = await aiApi.planDay({
         target_date: targetDate,
@@ -23,6 +25,8 @@ export default function PlannerPage() {
         include_weekly: true,
       });
       setPlan(data);
+    } catch {
+      setErrorMsg("Unable to generate daily plan right now.");
     } finally {
       setLoading(false);
     }
@@ -95,6 +99,12 @@ export default function PlannerPage() {
           />
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {appliedMsg && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-sm text-emerald-300 flex items-center gap-2">

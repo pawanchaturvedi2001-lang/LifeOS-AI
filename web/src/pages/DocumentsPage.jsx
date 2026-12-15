@@ -8,12 +8,17 @@ export default function DocumentsPage() {
   const [ocrOverride, setOcrOverride] = useState("");
   const [uploading, setUploading] = useState(false);
   const [confirmMessage, setConfirmMessage] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const loadDocs = async () => {
-    const data = await documentsApi.list();
-    setDocs(data);
-    if (data.length > 0 && !selectedDoc) {
-      setSelectedDoc(data[0]);
+    try {
+      const data = await documentsApi.list();
+      setDocs(data);
+      if (data.length > 0 && !selectedDoc) {
+        setSelectedDoc(data[0]);
+      }
+    } catch {
+      setErrorMsg("Unable to load scanned documents.");
     }
   };
 
@@ -26,40 +31,53 @@ export default function DocumentsPage() {
     if (!file) return;
     setUploading(true);
     setConfirmMessage("");
+    setErrorMsg("");
     try {
       const doc = await documentsApi.upload(file, ocrOverride);
       setOcrOverride("");
       setSelectedDoc(doc);
       await loadDocs();
+    } catch (err) {
+      setErrorMsg(err.response?.data?.detail || "Document upload failed.");
     } finally {
       setUploading(false);
+      e.target.value = "";
     }
   };
 
-  const toggleSuggestedTask = (idx) => {
+  const updateSuggestedField = (idx, field, value) => {
     if (!selectedDoc) return;
     const updated = selectedDoc.suggested_tasks.map((t, i) =>
-      i === idx ? { ...t, selected: !t.selected } : t
+      i === idx ? { ...t, [field]: value } : t
     );
     setSelectedDoc({ ...selectedDoc, suggested_tasks: updated });
   };
 
   const confirmTasks = async () => {
     if (!selectedDoc) return;
-    const res = await documentsApi.confirmTasks(
-      selectedDoc.id,
-      selectedDoc.suggested_tasks
-    );
-    setConfirmMessage(
-      `Created ${res.created_tasks.length} task(s) from ${selectedDoc.filename}.`
-    );
-    await loadDocs();
+    setErrorMsg("");
+    try {
+      const res = await documentsApi.confirmTasks(
+        selectedDoc.id,
+        selectedDoc.suggested_tasks
+      );
+      setConfirmMessage(
+        `Created ${res.created_tasks.length} task(s) from ${selectedDoc.filename}.`
+      );
+      await loadDocs();
+    } catch {
+      setErrorMsg("Could not confirm tasks from this document.");
+    }
   };
 
   const removeDoc = async (id) => {
-    await documentsApi.remove(id);
-    if (selectedDoc?.id === id) setSelectedDoc(null);
-    loadDocs();
+    try {
+      await documentsApi.remove(id);
+      if (selectedDoc?.id === id) setSelectedDoc(null);
+      await loadDocs();
+    } catch {
+      setErrorMsg("Could not delete document.");
+    }
   };
 
   return (
@@ -69,9 +87,15 @@ export default function DocumentsPage() {
           <FileText className="h-6 w-6 text-cyan-400" /> Smart Document Scanner
         </h1>
         <p className="text-sm text-slate-400">
-          Upload images, PDFs, or notes—OCR extracts deadlines and lets you confirm tasks before saving
+          Upload images, PDFs, or notes—OCR extracts deadlines and lets you review and edit tasks before saving
         </p>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Upload Box */}
       <div className="glass-card p-6 space-y-4">
@@ -142,6 +166,7 @@ export default function DocumentsPage() {
                     removeDoc(doc.id);
                   }}
                   className="text-slate-400 hover:text-rose-400 p-1"
+                  aria-label={`Delete document ${doc.filename}`}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -175,7 +200,7 @@ export default function DocumentsPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-                    Suggested Tasks (Review & Confirm)
+                    Suggested Tasks (Review, Edit & Confirm)
                   </p>
                   <button onClick={confirmTasks} className="btn-primary text-xs py-2">
                     Confirm & Create Tasks
@@ -183,24 +208,47 @@ export default function DocumentsPage() {
                 </div>
 
                 {selectedDoc.suggested_tasks?.map((item, idx) => (
-                  <label
+                  <div
                     key={idx}
-                    className="flex items-start gap-3 rounded-xl bg-obsidian-900/80 border border-slate-800 p-3 cursor-pointer"
+                    className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl bg-obsidian-900/80 border border-slate-800 p-3"
                   >
                     <input
                       type="checkbox"
                       checked={item.selected}
-                      onChange={() => toggleSuggestedTask(idx)}
-                      className="mt-1 h-4 w-4 accent-indigo-500"
+                      onChange={(e) =>
+                        updateSuggestedField(idx, "selected", e.target.checked)
+                      }
+                      className="h-4 w-4 accent-indigo-500"
                     />
-                    <div className="flex-1 text-xs">
-                      <p className="font-semibold text-slate-100">{item.title}</p>
-                      <p className="text-slate-400 mt-0.5">
-                        Due: {item.due_date || "Flexible"} {item.due_time || ""} • Priority:{" "}
-                        <span className="capitalize text-indigo-300">{item.priority}</span>
-                      </p>
-                    </div>
-                  </label>
+                    <input
+                      type="text"
+                      value={item.title}
+                      onChange={(e) =>
+                        updateSuggestedField(idx, "title", e.target.value)
+                      }
+                      className="input-dark text-xs py-1.5 flex-1"
+                    />
+                    <input
+                      type="date"
+                      value={item.due_date || ""}
+                      onChange={(e) =>
+                        updateSuggestedField(idx, "due_date", e.target.value)
+                      }
+                      className="input-dark text-xs py-1.5 sm:w-36"
+                    />
+                    <select
+                      value={item.priority}
+                      onChange={(e) =>
+                        updateSuggestedField(idx, "priority", e.target.value)
+                      }
+                      className="input-dark text-xs py-1.5 sm:w-28"
+                    >
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
+                    </select>
+                  </div>
                 ))}
               </div>
             </>

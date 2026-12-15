@@ -239,13 +239,13 @@ export default function Layout() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-obsidian-900/95 backdrop-blur-md flex justify-around py-2 px-1">
-        {NAV_ITEMS.slice(0, 5).map(({ to, label, icon: Icon }) => (
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-obsidian-900/95 backdrop-blur-md flex justify-between overflow-x-auto py-2 px-2 gap-1">
+        {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] ${
+              `flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] shrink-0 ${
                 isActive ? "text-indigo-400 font-semibold" : "text-slate-400"
               }`
             }

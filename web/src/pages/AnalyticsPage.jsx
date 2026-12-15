@@ -15,17 +15,22 @@ export default function AnalyticsPage() {
   const [overview, setOverview] = useState(null);
   const [weekly, setWeekly] = useState(null);
   const [activity, setActivity] = useState([]);
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
     Promise.all([
       analyticsApi.overview(),
       analyticsApi.weekly(),
       analyticsApi.activity(20),
-    ]).then(([ov, wk, act]) => {
-      setOverview(ov);
-      setWeekly(wk);
-      setActivity(act);
-    });
+    ])
+      .then(([ov, wk, act]) => {
+        setOverview(ov);
+        setWeekly(wk);
+        setActivity(act);
+      })
+      .catch(() => {
+        setErrorMsg("Unable to load productivity analytics.");
+      });
   }, []);
 
   const priorityData = overview
@@ -45,6 +50,12 @@ export default function AnalyticsPage() {
           Live completion metrics, weekly execution chart, and activity audit trail
         </p>
       </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-300">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

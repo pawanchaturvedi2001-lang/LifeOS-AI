@@ -62,6 +62,19 @@ export const aiApi = {
   chat: (data) => api.post("/ai/chat", data).then((r) => r.data),
   confirm: (data) => api.post("/ai/confirm", data).then((r) => r.data),
   extractTask: (data) => api.post("/ai/extract-task", data).then((r) => r.data),
+  voiceToTask: (audioBlob, transcriptHint = "", language = "auto") => {
+    const formData = new FormData();
+    formData.append("audio", audioBlob, `voice_${Date.now()}.webm`);
+    if (transcriptHint) {
+      formData.append("transcript_hint", transcriptHint);
+    }
+    formData.append("language", language);
+    return api
+      .post("/ai/voice-to-task", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+      .then((r) => r.data);
+  },
   planDay: (data) => api.post("/ai/plan-day", data).then((r) => r.data),
   applyPlan: (blocks) => api.post("/ai/apply-plan", { blocks }).then((r) => r.data),
   conversations: () => api.get("/ai/conversations").then((r) => r.data),
