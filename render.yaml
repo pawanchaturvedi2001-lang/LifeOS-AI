@@ -8,7 +8,7 @@ services:
   - type: web
     name: lifeos-ai-backend
     runtime: docker
-    branch: dev
+    branch: main
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     plan: free
@@ -25,7 +25,7 @@ services:
           name: lifeos-postgres
           property: connectionString
       - key: CORS_ORIGINS
-        value: http://localhost:5173,http://localhost:8081
+        value: https://lifeos-ai-web.vercel.app,http://localhost:5173,http://localhost:8081
       - key: CORS_ORIGIN_REGEX
         value: https://.*\.vercel\.app
       - key: AI_PROVIDER
